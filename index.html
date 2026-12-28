@@ -225,10 +225,10 @@
       }
       var keep = changing ? '原本的預約仍然有效。' : '這次還沒有預約成功。';
       var text = {
-        TAKEN: '這個時段剛剛被其他家長先預約了。', NOT_OPEN: '這個時段已經不開放了。', CLOSED: '目前已停止預約。', NOT_YET: '登記時間還沒到。',
+        TAKEN: '這個時段剛剛被其他家長先預約了。', NOT_OPEN: '這個時段已經不開放了。', CLOSED: '目前已停止預約。', NOT_YET: '登記時間還沒到。', FORMAT: '開放的會議方式有調整。',
         INVALID: '資料不完整，請檢查後再送出。', BUSY: '現在很多人同時預約。', VERIFY_FAILED: '系統沒有完整存入您的預約。'
       }[r.code] || '系統發生問題。';
-      var todo = { TAKEN: '請重新選一個時段。', NOT_OPEN: '請重新選一個時段。', CLOSED: '請聯絡老師。', INVALID: '', NOT_YET: '' }[r.code];
+      var todo = { TAKEN: '請重新選一個時段。', NOT_OPEN: '請重新選一個時段。', CLOSED: '請聯絡老師。', INVALID: '', NOT_YET: '', FORMAT: '請確認下方的會議方式後再送出。' }[r.code];
       if (todo === undefined) todo = '請再送出一次。';
       if (r.code === 'TAKEN' || r.code === 'NOT_OPEN') form.slotKey = '';
       notice = text + keep + todo;
@@ -365,13 +365,15 @@
     }
     if (state.phase === 'preview') {
       app.innerHTML = alertHtml + '<div class="card"><h1>' + esc(state.student.name) + '的 IGP 會議</h1><p class="sub" style="margin:0">' + esc(state.student.className) + '｜' + esc(state.teacherName) + '</p>' + swap + '</div>' +
-        '<div class="card"><h2 style="margin:0">現在是預覽時間，還不能預約</h2>' + countdown(state.openAtMs) + '<p style="margin:0">先看看哪些時段適合您，建議多想一兩個備案。時間到了，這個畫面會自動換成預約表單。</p></div>' +
+        '<div class="card"><h2 style="margin:0">現在是預覽時間，還不能預約</h2>' + countdown(state.openAtMs) + '<p style="margin:0">先看看哪些時段適合您，建議多想一兩個備案。時間到了，這個畫面會自動換成預約表單。</p></div><div class="card"><h2>會議方式</h2><p style="margin:0"><b>' + esc(state.formats.join('、')) + '</b>' + (state.formats.length > 1 ? '，登記時選擇' : '') + '</p></div>' +
         '<div class="card"><h2>可以選的時段</h2>' + (state.days.length ? state.days.map(function (d) {
           return '<h3>' + esc(dateText(d.date)) + '</h3><div class="grid">' + d.items.map(function (i) { return '<div class="see' + (i.taken ? ' no' : '') + '"><b>' + esc(i.label) + '</b><span>' + (i.taken ? '已有安排' : esc(i.time || '時間另行確認')) + '</span></div>'; }).join('') + '</div>';
         }).join('') + '<p class="sub" style="margin:14px 0 0">開放登記前，老師仍可能微調時段。</p>' : '<p>老師還在安排時段，請晚一點再來看。</p>') + '</div>';
       bindSwap(); return;
     }
     // 預約表單
+    var only = state.formats.length === 1 ? state.formats[0] : '';
+    if (only) form.format = only; else if (state.formats.indexOf(form.format) < 0) form.format = '';
     if (!state.isOpen) { app.innerHTML = alertHtml + '<div class="card"><h1>目前沒有開放預約</h1><p>需要安排會議時，請直接聯絡老師。</p>' + swap + '</div>'; bindSwap(); return; }
     var free = 0; state.days.forEach(function (d) { d.items.forEach(function (i) { if (!i.taken) free++; }); });
     var html = alertHtml + '<div class="card"><h1>' + esc(state.student.name) + '的 IGP 會議</h1><p class="sub" style="margin:0">' + esc(state.student.className) + '｜' + esc(state.teacherName) + (state.closeAtMs ? '<br>登記到 ' + esc(clock(state.closeAtMs)) + ' 為止' : '') + '</p>' +
@@ -384,9 +386,9 @@
         return '<button type="button" class="slot" data-key="' + esc(i.key) + '" aria-pressed="' + (form.slotKey === i.key) + '"' + (i.taken ? ' disabled' : '') + '><b>' + esc(i.label) + '</b><span>' + (i.taken ? '已被預約' : esc(i.time || '時間另行確認')) + '</span></button>';
       }).join('') + '</div>';
     });
-    html += '</div><div class="card"><h2>會議方式</h2>' + state.formats.map(function (f) {
+    html += '</div><div class="card"><h2>會議方式</h2>' + (only ? '<p style="margin:0"><b>' + esc(only) + '</b></p><p class="sub" style="margin:4px 0 0">' + (changing && state.booking.format !== only ? '您原本登記的是' + esc(state.booking.format) + '，送出後會改成' + esc(only) + '。' : '這次會議都以' + (only === '實體會議' ? '實體' : '線上') + '方式進行。') + '</p>' : state.formats.map(function (f) {
       return '<label class="choice"><input type="radio" name="fmt" value="' + esc(f) + '"' + (form.format === f ? ' checked' : '') + '>' + esc(f) + '</label>';
-    }).join('') + '</div><div class="card"><h2>誰會參加？（可複選）</h2>' + ['學生媽媽', '學生爸爸', '其他'].map(function (r) {
+    }).join('')) + '</div><div class="card"><h2>誰會參加？（可複選）</h2>' + ['學生媽媽', '學生爸爸', '其他'].map(function (r) {
       return '<label class="choice"><input type="checkbox" name="role" value="' + r + '"' + (form.roles.indexOf(r) > -1 ? ' checked' : '') + '>' + r + '</label>';
     }).join('') + '<input type="text" id="other" maxlength="30" aria-label="其他與會者的稱謂" placeholder="請填稱謂，例如：外婆" value="' + esc(form.other) + '"' + (form.roles.indexOf('其他') < 0 ? ' hidden' : '') + '></div>';
     if (state.questions.length) html += '<div class="card"><h2>老師想先了解</h2>' + (changing && state.booking.hasAnswers ? '<p class="sub">您之前的回答已經保留，要修改再填就好。</p>' : '') + state.questions.map(function (q) {
