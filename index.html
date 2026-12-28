@@ -174,7 +174,7 @@
     return false;
   }
   // 登記方式由後台決定：collect=勾選多個可以的時段、instant=先選先得
-  function skipping() { return multi() && !!state.canSkip && form.skip; } // 不需會談，提供紙本紀錄
+  function skipping() { return multi() && !!state.canSkip && form.skip; } // 這次先看紙本紀錄，不排會議
   function multi() { return !!state && state.mode === 'collect'; }
   function home() { return state.booking ? 'booked' : state.pick ? 'picked' : 'form'; }
   function same(a, b) { return a.slice().sort().join() === b.slice().sort().join(); }
@@ -362,7 +362,7 @@
   }
   function confirmPicks() {
     layer.innerHTML = '<div class="veil"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="cf"><h1 id="cf">確認送出內容</h1><dl><dt>學生</dt><dd>' + esc(state.student.className + ' ' + state.student.name) +
-      (skipping() ? '</dd><dt>會談</dt><dd>這次不用，提供紙本紀錄' : '</dd><dt>可以的時段</dt><dd>' + form.slots.slice().sort(byTime).map(function (k) { return esc(whenText(k, findSlot(k))); }).join('<br>') + '</dd><dt>方式</dt><dd>' + esc(form.format) + '</dd><dt>與會者</dt><dd>' + esc(attendees())) +
+      (skipping() ? '</dd><dt>方式</dt><dd>這次先看紙本紀錄' : '</dd><dt>可以的時段</dt><dd>' + form.slots.slice().sort(byTime).map(function (k) { return esc(whenText(k, findSlot(k))); }).join('<br>') + '</dd><dt>方式</dt><dd>' + esc(form.format) + '</dd><dt>與會者</dt><dd>' + esc(attendees())) +
       (state.hasPin ? '' : '</dd><dt>密碼</dt><dd>' + (form.newPin ? esc(form.newPin) + '（請記下來）' : '不設定')) + '</dd></dl><button class="btn" id="cfOk">確定送出</button><button class="btn line" id="cfNo">返回修改</button></div></div>';
     document.getElementById('cfOk').onclick = submit;
     document.getElementById('cfNo').onclick = function () { layer.innerHTML = ''; };
@@ -427,7 +427,7 @@
       var k = state.pick, sent = screen === 'sent', gone = k.slots.filter(function (x) { return !x.ok; }).length;
       var tick = '<div class="tick" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>';
       app.innerHTML = alertHtml + '<div class="card ' + (sent ? 'ok' : '') + '">' + (k.skip ?
-        (sent ? tick + '<h1>已送出</h1>' : '') + '<span class="badge sure">這次不用會談</span>' + (sent ? '' : '<h1>已收到您的選擇</h1>') + '<p style="margin:0">這次不會安排會議，老師會提供紙本紀錄。</p></div><div class="card"><dl><dt>學生</dt><dd>' + esc(state.student.className + ' ' + state.student.name) + '</dd></dl></div>' :
+        (sent ? tick + '<h1>已送出</h1>' : '') + '<span class="badge sure">這次先看紙本紀錄</span>' + (sent ? '' : '<h1>已收到您的選擇</h1>') + '<p style="margin:0">老師會整理孩子這學期的學習狀況給您。看完想聊聊，隨時可以再和老師約時間。</p></div><div class="card"><dl><dt>學生</dt><dd>' + esc(state.student.className + ' ' + state.student.name) + '</dd></dl></div>' :
         (sent ? tick + '<h1>已送出</h1><p>老師已經收到您可以的時段。</p><span class="badge wait">老師安排中</span>' : '<span class="badge wait">老師安排中</span><h1>已收到您可以的時段</h1>') +
         '<p style="margin:0">' + (sent ? '這還不是會議時間。' : '會議時間還沒確定。') + '老師安排好後會通知您，也可以回到這裡查看。</p></div>' +
         '<div class="card"><h2>您可以的時段（' + k.slots.length + ' 個）</h2><ul class="times">' + k.slots.slice().sort(function (a, b) { return byTime(a.key, b.key); }).map(function (x) { return '<li>' + esc(whenText(x.key, x.period)) + (x.ok || state.phase === 'closed' ? '' : '<span class="off">（已不開放）</span>') + '</li>'; }).join('') + '</ul>' +
@@ -472,7 +472,7 @@
     if (state.phase === 'preview') {
       app.innerHTML = alertHtml + '<div class="card"><h1>' + esc(state.student.name) + '的 IGP 會議</h1><p class="sub" style="margin:0">' + esc(state.student.className) + '｜' + esc(state.teacherName) + '</p>' + swap + '</div>' +
         '<div class="card"><h2 style="margin:0">現在是預覽時間，還不能' + (multi() ? '填寫' : '預約') + '</h2>' + countdown(state.openAtMs) + '<p style="margin:0">' + (multi() ? '先看看哪些時段您可以。開放後勾選所有可以的時段，由老師統一安排，填寫先後不影響結果，不用搶。' : '先看看哪些時段適合您，建議多想一兩個備案。時間到了，這個畫面會自動換成預約表單。') + '</p></div><div class="card"><h2>會議方式</h2><p style="margin:0"><b>' + esc(state.formats.join('、')) + '</b>' + (state.formats.length > 1 ? '，填寫時選擇' : '') + '</p></div>' +
-        (state.canSkip ? '<div class="card"><h2>沒有特別想討論的事？</h2><p style="margin:0">開放填寫後，也可以選擇「這次不用會談」，由老師提供紙本紀錄。</p></div>' : '') +
+        (state.canSkip ? '<div class="card"><h2>近期比較忙碌？</h2><p style="margin:0">開放填寫後，也可以選擇「這次先看紙本紀錄」，看完想聊聊，隨時可以再約。</p></div>' : '') +
         '<div class="card"><h2 style="margin-bottom:0">可以選的時段</h2>' + (state.days.length ? '<div id="slots"></div><p class="sub" style="margin:14px 0 0">開放前，老師仍可能微調時段。</p>' : '<p style="margin:12px 0 0">老師還在安排時段，請晚一點再來看。</p>') + '</div>';
       if (state.days.length) bindSlots(true);
       bindSwap(); return;
@@ -485,7 +485,7 @@
     var html = alertHtml + '<div class="card"><h1>' + esc(state.student.name) + '的 IGP 會議</h1><p class="sub" style="margin:0">' + esc(state.student.className) + '｜' + esc(state.teacherName) + (state.closeAtMs ? '<br>' + (multi() ? '填寫' : '登記') + '到 ' + esc(clock(state.closeAtMs)) + ' 為止' : '') + '</p>' +
       (changing && multi() ? '<p style="margin:12px 0 0"><b>修改中</b>：送出成功之前，原本填寫的內容會繼續保留。</p>' : changing ? '<p style="margin:12px 0 0"><b>更改預約中</b>：送出成功之前，原本的時間（' + esc(whenText(state.booking.slotKey, state.booking.period)) + '）會繼續保留。</p>' : swap) + '</div>';
     if (state.pinReset && !changing) html += '<div class="info">老師已經重設密碼，您可以在下方設定新的密碼。</div>';
-    if (multi() && state.canSkip) html += '<div class="card"><h2>這次想怎麼進行？</h2>' + [['', '要會談，我來勾選時間', '和老師線上或當面討論孩子的學習'], ['1', '這次不用會談', '目前沒有特別想討論的事，請老師提供紙本紀錄即可']].map(function (o) {
+    if (multi() && state.canSkip) html += '<div class="card"><h2>這次想怎麼進行？</h2>' + [['', '要會談，我來勾選時間', '和老師線上或當面討論孩子的學習'], ['1', '這次先看紙本紀錄', '老師會整理孩子這學期的學習狀況給您，看完想聊聊，隨時可以再約']].map(function (o) {
       return '<label class="choice"><input type="radio" name="skip" value="' + o[0] + '"' + (form.skip === !!o[0] ? ' checked' : '') + '><span><b>' + o[1] + '</b><small>' + (o[0] || state.formats.length > 1 ? o[2] : '和老師' + (only === '實體會議' ? '當面' : '線上') + '討論孩子的學習') + '</small></span></label>';
     }).join('') + '</div>';
     html += '<div id="meet"' + (skipping() ? ' hidden' : '') + '><div class="card"><h2>' + (multi() ? '勾選所有您可以的時段' : '選一個時段') + '</h2><p style="margin:0 0 6px">先點日期，再' + (multi() ? '勾選' : '選') + '時段。' + (multi() ? '可以選好幾天。' : '') + '</p>' + (multi() ? '<p style="margin:0">建議至少 ' + need() + ' 個，選得越多越好安排。老師會依大家可以的時段和課務統一安排，與填寫先後無關。</p>' : '');
@@ -531,7 +531,7 @@
   function clearAlert() { var a = app.querySelector('.alert'); if (a) a.remove(); }
   function drawBar(free) {
     var sel = form.slotKey && findSlot(form.slotKey), go = document.getElementById('go'); if (!go) return;
-    document.getElementById('picked').innerHTML = skipping() ? '這次不用會談，提供紙本紀錄' : multi() ? countText() : sel ? '已選：<b>' + esc(whenText(form.slotKey, sel)) + '</b>' : '還沒選時段';
+    document.getElementById('picked').innerHTML = skipping() ? '已選：<b>這次先看紙本紀錄</b>' : multi() ? countText() : sel ? '已選：<b>' + esc(whenText(form.slotKey, sel)) + '</b>' : '還沒選時段';
     go.textContent = multi() ? (changing ? '送出修改' : '送出') : changing ? '更改預約' : '預約這個時段';
     if (free !== undefined) go.disabled = !free && !skipping();
   }
