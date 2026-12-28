@@ -56,6 +56,9 @@
   .alert { background:var(--bad-soft); color:var(--bad); border-radius:10px; padding:12px 14px; margin-bottom:14px; font-weight:600; }
   .ok { background:var(--ok-soft); border:1px solid #a9dcc1; text-align:center; }
   .ok h1 { color:var(--ok); }
+  .badge { display:inline-block; padding:4px 14px; border-radius:16px; font-weight:700; font-size:15px; margin-bottom:10px; }
+  .badge.wait { background:#fff1dc; color:#8a4b00; border:1px solid #e8b36a; }
+  .badge.sure { background:var(--ok-soft); color:var(--ok); border:1px solid #a9dcc1; }
   .tick { width:64px; height:64px; margin:4px auto 12px; border-radius:50%; background:var(--ok); color:#fff; display:grid; place-items:center; }
   dl { display:grid; grid-template-columns:auto 1fr; gap:8px 16px; margin:0; }
   dt { color:var(--sub); } dd { margin:0; font-weight:600; overflow-wrap:anywhere; }
@@ -217,7 +220,7 @@
       if (r.code === 'ALREADY') { changing = false; screen = 'booked'; notice = '這位學生已經有預約了，資料如下。'; render(); window.scrollTo(0, 0); return; }
       if (r.code === 'LOCKED' || r.code === 'EDITING') {
         changing = false; screen = 'booked';
-        notice = r.code === 'LOCKED' ? '老師已經核對過這個時間，需要改期請直接聯絡老師。原本的預約仍然有效。' : '老師正在編輯這場會議，請稍後再改期。原本的預約仍然有效。';
+        notice = r.code === 'LOCKED' ? '老師已經確認過這個時間，需要改期請直接聯絡老師。原本的預約仍然有效。' : '老師正在編輯這場會議，請稍後再改期。原本的預約仍然有效。';
         render(); window.scrollTo(0, 0); return;
       }
       var keep = changing ? '原本的預約仍然有效。' : '這次還沒有預約成功。';
@@ -299,7 +302,7 @@
   }
   function bookingText(b) {
     return ['IGP 會議', '學生：' + state.student.name, '時間：' + whenText(b.slotKey, b.period), '方式：' + b.format,
-      b.format === '實體會議' ? '地點：' + (b.place || '老師會另外通知') : '會議連結：' + (b.meetUrl || '老師會另外提供'), '預約編號：' + b.receiptNo].join('\n');
+      b.format === '實體會議' ? '地點：' + (b.place || '老師會另外通知') : '會議連結：' + (b.meetUrl || '老師會另外提供'), '預約編號：' + b.receiptNo, '狀態：' + (b.confirmed ? '老師已確認' : '待老師確認')].join('\n');
   }
   function copy(text, btn) {
     var ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px'; document.body.appendChild(ta); ta.select();
@@ -337,10 +340,11 @@
     }
     if (screen === 'success' || screen === 'booked') {
       var b = state.booking, done = screen === 'success';
+      var badge = '<span class="badge ' + (b.confirmed ? 'sure">老師已確認' : 'wait">待老師確認') + '</span>';
       if (b.movedFrom && !done) alertHtml += '<div class="info" role="status"><b>老師調整了會議時間</b><br>原本：' + esc(whenText(b.movedFrom.slotKey, b.movedFrom.period)) + '<br>現在：' + esc(whenText(b.slotKey, b.period)) + '<br>時間不方便的話，請聯絡老師。</div>';
       app.innerHTML = alertHtml + '<div class="card ' + (done ? 'ok' : '') + '">' +
-        (done ? '<div class="tick" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1>預約成功</h1><p>老師已經收到您的預約，系統也核對過了。</p>'
-          : '<h1>您已完成預約</h1><p>' + (b.confirmed ? '老師已核對這個時間。' : '老師已收到，之後會再跟您確認。') + '</p>') + '</div>' +
+        (done ? '<div class="tick" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1>預約成功</h1><p>老師已經收到您的預約。</p>' + badge + '<p style="margin:0">老師確認後，時間才算確定。</p>'
+          : badge + '<h1>您已完成預約</h1><p style="margin:0">' + (b.confirmed ? '老師已確認這個時間，請準時參加。' : '老師已收到，會再跟您確認。確認後，時間才算確定。') + '</p>') + '</div>' +
         '<div class="card"><h2>會議資訊</h2>' + bookingList(b) + '</div>' +
         '<div class="card"><h2>密碼</h2><p>' + (state.hasPin ? '已設定密碼，要輸入密碼才能查看或更改。' : state.pinReset ? '老師已經重設密碼，您可以設定新的密碼。' : '這筆預約沒有設密碼，其他家長點選這位學生也能看到或更改。') + '</p><button class="btn line" id="setPin">' + (state.hasPin ? '更改密碼' : '設定四位密碼') + '</button></div>' +
         '<div class="card"><button class="btn" id="copy">複製會議資訊</button><button class="btn line" id="cal">加入行事曆</button>' +
