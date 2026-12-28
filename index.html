@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta property="og:title" content="IGP 會議預約">
-<meta property="og:description" content="選擇孩子的班級和姓名，預約 IGP 會議時間">
+<meta property="og:description" content="選擇孩子的班級和姓名，填寫或查詢 IGP 會議時間">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233b47b5'/%3E%3Cpath d='M9 17l5 5 9-11' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
   :root { --ink:#1e2a3a; --sub:#5b6878; --line:#d9dfe7; --bg:#f4f6f9; --main:#3b47b5; --main-soft:#eceefb; --ok:#137a4b; --ok-soft:#e5f5ec; --bad:#b3261e; --bad-soft:#fdecea; }
@@ -47,6 +47,9 @@
   .count { font-size:26px; font-weight:700; color:var(--main); font-variant-numeric:tabular-nums; margin:4px 0; }
   .see { min-height:62px; padding:8px; border:1px solid var(--line); border-radius:10px; text-align:center; background:var(--main-soft); }
   .see b { display:block; } .see span { font-size:13px; color:var(--sub); } .see.no { background:#eef1f5; color:#6b7685; }
+  .slot .many { display:block; font-size:12px; color:#8a4b00; } .slot[aria-pressed=true] .many { color:#ffe2b8; }
+  .dayhead { display:flex; justify-content:space-between; align-items:center; margin:16px 0 6px; } .dayhead h3 { margin:0; } .dayhead .link { padding:6px 0; font-size:14px; }
+  .times { margin:0; padding:0; list-style:none; } .times li { padding:8px 0; border-bottom:1px solid var(--line); font-weight:600; } .times li:last-child { border:0; } .times .off { color:var(--bad); font-weight:400; }
   .chips { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
   @media (min-width:520px) { .chips { grid-template-columns:repeat(5,1fr); } }
   .chips .slot { min-height:50px; }
@@ -80,7 +83,7 @@
 (function () {
   var people = null, sid = '', cls = '', pin = '';
   var skew = 0, opening = false, saved = '', state = null, screen = 'loading', notice = '', busy = false, changing = false, timer = null;
-  var form = { slotKey: '', format: '', roles: [], other: '', answers: {}, newPin: '' };
+  var form = { slotKey: '', slots: [], format: '', roles: [], other: '', answers: {}, newPin: '' };
   var app = document.getElementById('app'), layer = document.getElementById('layer');
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -123,13 +126,13 @@
   }
   function choose(id) {
     sid = id; pin = ''; notice = ''; changing = false;
-    form = { slotKey: '', format: '', roles: [], other: '', answers: {}, newPin: '' };
+    form = { slotKey: '', slots: [], format: '', roles: [], other: '', answers: {}, newPin: '' };
     enter();
   }
   function enter() {
     screen = 'loading'; render();
     call('parentGetState', [sid, pin]).then(function (r) {
-      if (r.success) { notice = ''; skew = r.now - Date.now(); accept(r.state); screen = state.booking ? 'booked' : 'form'; }
+      if (r.success) { notice = ''; skew = r.now - Date.now(); accept(r.state); screen = home(); }
       else if (!gate(r)) screen = 'offline';
       render(); window.scrollTo(0, 0);
     }).catch(function () { screen = 'offline'; render(); });
@@ -143,6 +146,15 @@
     }
     if (r.code === 'BAD_STUDENT') { layer.innerHTML = ''; screen = 'gone'; return true; }
     return false;
+  }
+  // 登記方式由後台決定：collect=勾選多個可以的時段、instant=先選先得
+  function multi() { return !!state && state.mode === 'collect'; }
+  function home() { return state.booking ? 'booked' : state.pick ? 'picked' : 'form'; }
+  function same(a, b) { return a.slice().sort().join() === b.slice().sort().join(); }
+  // 後端的資料是否就是剛才送出的內容
+  function matches(st, req) {
+    if (req.slots) return !!st.pick && same(st.pick.slots.map(function (x) { return x.key; }), req.slots) && st.pick.format === req.format && st.pick.attendees === req.attendees;
+    return !!st.booking && st.booking.slotKey === req.slotKey && st.booking.format === req.format && st.booking.attendees === req.attendees;
   }
   function accept(s) { state = s; document.getElementById('title').textContent = s.systemName; }
   function findSlot(key) {
@@ -162,7 +174,7 @@
     call('parentGetState', [sid, pin]).then(function (r) {
       if (screen !== 'form' || busy) return;
       if (!r.success) { if (gate(r)) render(); return; }
-      if (r.state.booking && !changing) { accept(r.state); layer.innerHTML = ''; screen = 'booked'; render(); return; }
+      if (r.state.booking && (!changing || r.state.mode === 'collect')) { changing = false; accept(r.state); layer.innerHTML = ''; screen = 'booked'; render(); return; }
       if (JSON.stringify(r.state) === JSON.stringify(state)) return;
       skew = r.now - Date.now(); accept(r.state);
       checkSelection();
@@ -175,11 +187,11 @@
     var s = Math.max(0, Math.ceil((target() - Date.now() - skew) / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
     return (d ? d + ' 天 ' : '') + (d || h ? h + ' 小時 ' : '') + (d || h || m ? m + ' 分 ' : '') + s % 60 + ' 秒';
   }
-  function countdown(ms) { return '<p class="sub" style="margin:10px 0 0">' + esc(clock(ms)) + ' 開放登記，還有</p><p class="count" id="count">' + left() + '</p>'; }
+  function countdown(ms) { return '<p class="sub" style="margin:10px 0 0">' + esc(clock(ms)) + ' 開放' + ((people || state || {}).mode === 'collect' ? '填寫' : '登記') + '，還有</p><p class="count" id="count">' + left() + '</p>'; }
   setInterval(function () {
     var t = target(), el = document.getElementById('count'); if (!t || opening) return;
     if (Date.now() + skew < t) { if (el) el.textContent = left(); return; }
-    opening = true; if (el) el.textContent = '正在開放登記…';
+    opening = true; if (el) el.textContent = '正在開放…';
     unlock(0);
   }, 500);
   // 時間到：向伺服器確認已開放後，自動換成預約畫面；連不上就持續重試
@@ -191,11 +203,16 @@
       skew = r.now - Date.now();
       var phase = was === 'pick' ? r.phase : r.state.phase;
       if (phase === 'preview' && n < 20) { setTimeout(function () { unlock(n + 1); }, 1000); return; }
-      if (was === 'pick') people = r; else { accept(r.state); if (state.booking) screen = 'booked'; else if (state.isOpen) saved = '現在可以預約了，請選擇時段。'; }
+      if (was === 'pick') people = r; else { accept(r.state); screen = home(); if (screen === 'form' && state.isOpen) saved = multi() ? '現在可以填寫了，請勾選您可以的時段。' : '現在可以預約了，請選擇時段。'; }
       opening = false; render(); saved = ''; if (was !== 'pick') window.scrollTo(0, 0);
     }).catch(function () { opening = true; setTimeout(function () { if (screen === was) unlock(n + 1); else opening = false; }, 2000 + Math.random() * 1500); });
   }
   function checkSelection() {
+    if (multi()) {
+      var keep = form.slots.filter(function (k) { var x = findSlot(k); return x && !x.taken; });
+      if (keep.length < form.slots.length) { form.slots = keep; layer.innerHTML = ''; notice = '老師剛剛調整了開放時段，您勾選的部分時段已取消，請再確認一次。'; }
+      return;
+    }
     var s = form.slotKey && findSlot(form.slotKey);
     if (form.slotKey && (!s || s.taken)) {
       form.slotKey = ''; layer.innerHTML = '';
@@ -207,16 +224,23 @@
     if (busy) return;
     busy = true;
     var req = { slotKey: form.slotKey, format: form.format, attendees: attendees(), answers: form.answers, reschedule: changing, newPin: state.hasPin ? '' : form.newPin };
+    if (multi()) { delete req.slotKey; delete req.reschedule; req.slots = form.slots.slice(); }
     if (req.newPin) pin = req.newPin; // 之後查詢都帶這組密碼；後端還沒存密碼時會忽略
-    showBusy('預約處理中，請不要關閉這個畫面');
+    showBusy(multi() ? '送出中，請不要關閉這個畫面' : '預約處理中，請不要關閉這個畫面');
     attempt(req, 0).then(function (r) {
       busy = false; layer.innerHTML = '';
       if (r.state) accept(r.state);
-      if (r.success && state.booking && state.booking.slotKey === req.slotKey) {
-        notice = req.newPin && !state.hasPin ? '預約成功了，但密碼沒有存好，請在下方再設定一次。' : ''; form.newPin = ''; changing = false; screen = 'success'; render(); window.scrollTo(0, 0); return;
+      if (r.success && matches(state, req)) {
+        notice = req.newPin && !state.hasPin ? '資料送出了，但密碼沒有存好，請在下方再設定一次。' : ''; form.newPin = ''; changing = false; screen = req.slots ? 'sent' : 'success'; render(); window.scrollTo(0, 0); return;
       }
       if (r.code === 'UNKNOWN') { screen = 'unknown'; render(); window.scrollTo(0, 0); return; }
       if (gate(r)) { render(); window.scrollTo(0, 0); return; }
+      if (req.slots || r.code === 'MODE') {
+        if (r.code === 'LOCKED') { changing = false; screen = home(); notice = '老師已經排定會議時間，需要調整請聯絡老師。'; render(); window.scrollTo(0, 0); return; }
+        checkSelection();
+        notice = ({ NOT_OPEN: '有些時段已經不開放了，請確認勾選的時段。', CLOSED: '填寫已經截止，請聯絡老師。', NOT_YET: '填寫時間還沒到。', FORMAT: '開放的會議方式有調整，請確認後再送出。', INVALID: '資料不完整，請檢查後再送出。', MODE: '登記方式有調整，請重新選擇時段。' }[r.code] || '系統沒有完整存入，請再送出一次。') + (changing ? '您之前填寫的內容仍然有效。' : '這次還沒有送出成功。');
+        render(); window.scrollTo(0, 0); return;
+      }
       if (r.code === 'ALREADY') { changing = false; screen = 'booked'; notice = '這位學生已經有預約了，資料如下。'; render(); window.scrollTo(0, 0); return; }
       if (r.code === 'LOCKED' || r.code === 'EDITING') {
         changing = false; screen = 'booked';
@@ -239,22 +263,21 @@
 
   // 送出後若連線中斷，先向系統查詢是否已經預約成功，不讓家長自己猜
   function attempt(req, n) {
-    return call('parentBook', [sid, pin, req]).then(function (r) {
-      if (r.code === 'BUSY' && n < 6) { showBusy('同時預約的人較多，正在為您排隊，請不要關閉畫面'); return wait(800 + Math.random() * 1500).then(function () { return attempt(req, n + 1); }); }
+    return call(req.slots ? 'parentPick' : 'parentBook', [sid, pin, req]).then(function (r) {
+      if (r.code === 'BUSY' && n < 6) { showBusy('同時送出的人較多，正在為您排隊，請不要關閉畫面'); return wait(800 + Math.random() * 1500).then(function () { return attempt(req, n + 1); }); }
       if (!r.success) return r;
       // 成功後再查一次，確定資料真的在系統裡
       return call('parentGetState', [sid, pin]).then(function (c) {
-        return c.success && c.state.booking && c.state.booking.slotKey === req.slotKey ? { success: true, state: c.state } : { success: false, code: 'VERIFY_FAILED', state: c.state };
+        return c.success && matches(c.state, req) ? { success: true, state: c.state } : { success: false, code: 'VERIFY_FAILED', state: c.state };
       }).catch(function () { return r; });
     }).catch(function () {
-      showBusy('連線不穩，正在確認預約結果');
+      showBusy('連線不穩，正在確認是否送出成功');
       return lookup(req, 0);
     });
   }
   function lookup(req, n) {
     return wait(n ? 3000 : 1000).then(function () { return call('parentGetState', [sid, pin]); }).then(function (r) {
-      var b = r.success && r.state.booking;
-      if (b && b.slotKey === req.slotKey && b.format === req.format && b.attendees === req.attendees) return { success: true, state: r.state };
+      if (r.success && matches(r.state, req)) return { success: true, state: r.state };
       if (n < 2) return lookup(req, n + 1);
       return r.success ? { success: false, code: 'ERROR', state: r.state } : { success: false, code: 'UNKNOWN' };
     }).catch(function () { return n < 2 ? lookup(req, n + 1) : { success: false, code: 'UNKNOWN' }; });
@@ -268,7 +291,7 @@
     document.getElementById('tkOk').focus();
   }
   function showPinDialog() {
-    layer.innerHTML = '<div class="veil"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pd"><h1 id="pd">' + (state.hasPin ? '更改密碼' : '設定密碼') + '</h1><p>設定後，要輸入密碼才能查看或更改這筆預約。</p><p><input class="pin" id="np" type="text" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="四位數新密碼" placeholder="4 位數"></p><p id="pe" role="alert" style="color:var(--bad);font-weight:600"></p><button class="btn" id="pok">儲存密碼</button><button class="btn line" id="pno">取消</button></div></div>';
+    layer.innerHTML = '<div class="veil"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pd"><h1 id="pd">' + (state.hasPin ? '更改密碼' : '設定密碼') + '</h1><p>設定後，要輸入密碼才能查看或更改這筆資料。</p><p><input class="pin" id="np" type="text" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="四位數新密碼" placeholder="4 位數"></p><p id="pe" role="alert" style="color:var(--bad);font-weight:600"></p><button class="btn" id="pok">儲存密碼</button><button class="btn line" id="pno">取消</button></div></div>';
     var np = document.getElementById('np'), pe = document.getElementById('pe'), ok = document.getElementById('pok'); np.focus();
     document.getElementById('pno').onclick = function () { layer.innerHTML = ''; };
     ok.onclick = function () {
@@ -283,8 +306,10 @@
     };
   }
   function showConfirm() {
-    var miss = !form.slotKey ? '請選一個時段。' : !form.format ? '請選擇會議方式。' : !attendees() ? '請填寫誰會參加。' : form.newPin && !/^\d{4}$/.test(form.newPin) ? '密碼要是四位數字；不想設定的話請留空。' : '';
+    var miss = multi() ? (form.slots.length ? '' : '請至少勾選一個可以的時段。都不方便的話，請直接聯絡老師。') : !form.slotKey ? '請選一個時段。' : '';
+    miss = miss ? miss : !form.format ? '請選擇會議方式。' : !attendees() ? '請填寫誰會參加。' : form.newPin && !/^\d{4}$/.test(form.newPin) ? '密碼要是四位數字；不想設定的話請留空。' : '';
     if (miss) { notice = miss; render(); window.scrollTo(0, 0); return; }
+    if (multi()) { if (form.slots.length < need()) askMore(); else confirmPicks(); return; }
     var s = findSlot(form.slotKey);
     layer.innerHTML = '<div class="veil"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="cf"><h1 id="cf">確認預約內容</h1><dl><dt>學生</dt><dd>' + esc(state.student.className + ' ' + state.student.name) +
       '</dd><dt>時間</dt><dd>' + esc(whenText(form.slotKey, s)) + '</dd><dt>方式</dt><dd>' + esc(form.format) + '</dd><dt>與會者</dt><dd>' + esc(attendees()) +
@@ -292,6 +317,28 @@
     document.getElementById('cfOk').onclick = submit;
     document.getElementById('cfNo').onclick = function () { layer.innerHTML = ''; };
     document.getElementById('cfOk').focus();
+  }
+
+  // 建議勾選的數量；開放的時段本來就不夠時，不要求超過
+  function need() { var n = 0; state.days.forEach(function (d) { d.items.forEach(function (i) { if (!i.taken) n++; }); }); return Math.min(state.suggest || 3, n); }
+  function askMore() {
+    layer.innerHTML = '<div class="veil"><div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="am"><h1 id="am">您勾選了 ' + form.slots.length + ' 個時段</h1><p>建議至少勾選 ' + need() + ' 個。選得越多，越容易排到合適的時間。</p><p>如果仍要送出，而最後無法安排，老師會再個別與您聯繫合適的會議時間。</p><button class="btn" id="amMore">再多選幾個</button><button class="btn line" id="amGo">仍要送出</button></div></div>';
+    document.getElementById('amMore').onclick = function () { layer.innerHTML = ''; var el = document.getElementById('slots'); if (el) el.scrollIntoView(); };
+    document.getElementById('amGo').onclick = confirmPicks;
+    document.getElementById('amMore').focus();
+  }
+  function confirmPicks() {
+    layer.innerHTML = '<div class="veil"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="cf"><h1 id="cf">確認送出內容</h1><dl><dt>學生</dt><dd>' + esc(state.student.className + ' ' + state.student.name) +
+      '</dd><dt>可以的時段</dt><dd>' + form.slots.slice().sort(byTime).map(function (k) { return esc(whenText(k, findSlot(k))); }).join('<br>') + '</dd><dt>方式</dt><dd>' + esc(form.format) + '</dd><dt>與會者</dt><dd>' + esc(attendees()) +
+      (state.hasPin ? '' : '</dd><dt>密碼</dt><dd>' + (form.newPin ? esc(form.newPin) + '（請記下來）' : '不設定')) + '</dd></dl><button class="btn" id="cfOk">確定送出</button><button class="btn line" id="cfNo">返回修改</button></div></div>';
+    document.getElementById('cfOk').onclick = submit;
+    document.getElementById('cfNo').onclick = function () { layer.innerHTML = ''; };
+    document.getElementById('cfOk').focus();
+  }
+  function byTime(a, b) { var x = a.split('_'), y = b.split('_'); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; }
+  function rolesOf(text) {
+    var known = ['學生媽媽', '學生爸爸'], parts = text.split('、'), rest = parts.filter(function (x) { return known.indexOf(x) < 0; });
+    return { roles: parts.filter(function (x) { return known.indexOf(x) > -1; }).concat(rest.length ? ['其他'] : []), other: rest.join('、') };
   }
 
   function bookingList(b) {
@@ -329,14 +376,33 @@
     if (screen === 'pick') { renderPick(); return; }
     if (screen === 'pin') {
       var who = people && people.students.filter(function (x) { return x.id === sid; })[0];
-      app.innerHTML = alertHtml + '<div class="card"><h1>請輸入密碼</h1><p>' + (who ? esc(who.className + ' ' + who.name) + '的' : '這筆') + '預約有設定密碼。</p><form id="pf"><p><input class="pin" id="pinIn" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="四位數密碼"></p><button class="btn">進入</button></form><p class="sub" style="margin:14px 0 0">忘記密碼時，請聯絡老師重設。</p>' + swap + '</div>';
+      app.innerHTML = alertHtml + '<div class="card"><h1>請輸入密碼</h1><p>' + (who ? esc(who.className + ' ' + who.name) + '的' : '這筆') + '資料有設定密碼。</p><form id="pf"><p><input class="pin" id="pinIn" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="四位數密碼"></p><button class="btn">進入</button></form><p class="sub" style="margin:14px 0 0">忘記密碼時，請聯絡老師重設。</p>' + swap + '</div>';
       document.getElementById('pf').onsubmit = function (e) { e.preventDefault(); var v = document.getElementById('pinIn').value.trim(); if (!/^\d{4}$/.test(v)) { notice = '請輸入四位數字。'; render(); return; } pin = v; enter(); };
       document.getElementById('pinIn').focus(); bindSwap(); return;
     }
     if (screen === 'offline' || screen === 'unknown') {
-      app.innerHTML = '<div class="card"><h1>' + (screen === 'offline' ? '目前無法連線' : '還無法確認預約結果') + '</h1><p>' +
-        (screen === 'offline' ? '請檢查網路後再試一次。' : '剛才網路中斷了，請先不要當作已經預約成功。網路恢復後按下方按鈕，系統會顯示實際結果。') + '</p><button class="btn" id="retry">重新查詢</button></div>';
+      app.innerHTML = '<div class="card"><h1>' + (screen === 'offline' ? '目前無法連線' : '還無法確認是否送出') + '</h1><p>' +
+        (screen === 'offline' ? '請檢查網路後再試一次。' : '剛才網路中斷了，請先不要當作已經成功。網路恢復後按下方按鈕，系統會顯示實際結果。') + '</p><button class="btn" id="retry">重新查詢</button></div>';
       document.getElementById('retry').onclick = function () { sid ? enter() : load(); }; return;
+    }
+    if (screen === 'sent' || screen === 'picked') {
+      var k = state.pick, sent = screen === 'sent', gone = k.slots.filter(function (x) { return !x.ok; }).length;
+      app.innerHTML = alertHtml + '<div class="card ' + (sent ? 'ok' : '') + '">' +
+        (sent ? '<div class="tick" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1>已送出</h1><p>老師已經收到您可以的時段。</p><span class="badge wait">老師安排中</span>' : '<span class="badge wait">老師安排中</span><h1>已收到您可以的時段</h1>') +
+        '<p style="margin:0">' + (sent ? '這還不是會議時間。' : '會議時間還沒確定。') + '老師安排好後會通知您，也可以回到這裡查看。</p></div>' +
+        '<div class="card"><h2>您可以的時段（' + k.slots.length + ' 個）</h2><ul class="times">' + k.slots.slice().sort(function (a, b) { return byTime(a.key, b.key); }).map(function (x) { return '<li>' + esc(whenText(x.key, x.period)) + (x.ok || state.phase === 'closed' ? '' : '<span class="off">（已不開放）</span>') + '</li>'; }).join('') + '</ul>' +
+        (gone && state.isOpen ? '<p class="alert" style="margin:12px 0 0">有 ' + gone + ' 個時段已不開放，建議再補選幾個。</p>' : '') + '</div>' +
+        '<div class="card"><dl><dt>學生</dt><dd>' + esc(state.student.className + ' ' + state.student.name) + '</dd><dt>方式</dt><dd>' + esc(k.format) + '</dd><dt>與會者</dt><dd>' + esc(k.attendees) + '</dd></dl></div>' +
+        '<div class="card"><h2>密碼</h2><p>' + (state.hasPin ? '已設定密碼，要輸入密碼才能查看或更改。' : state.pinReset ? '老師已經重設密碼，您可以設定新的密碼。' : '沒有設密碼時，其他家長點選這位學生也能看到或更改。') + '</p><button class="btn line" id="setPin">' + (state.hasPin ? '更改密碼' : '設定四位密碼') + '</button></div>' +
+        '<div class="card">' + (state.isOpen ? '<button class="btn" id="edit">修改時段</button><p class="sub" style="margin:14px 0 0">' + (state.closeAtMs ? esc(clock(state.closeAtMs)) + ' 前' : '截止前') + '都可以修改，填寫先後不影響安排。</p>' : '<p style="margin:0">填寫已經截止，需要修改請聯絡老師。</p>') + swap + '</div>';
+      bindSwap(); document.getElementById('setPin').onclick = showPinDialog;
+      var ed = document.getElementById('edit');
+      if (ed) ed.onclick = function () {
+        var who = rolesOf(k.attendees); changing = true; notice = ''; screen = 'form';
+        form = { slotKey: '', slots: k.slots.filter(function (x) { return x.ok; }).map(function (x) { return x.key; }), format: k.format, roles: who.roles, other: who.other, answers: {}, newPin: '' };
+        render(); window.scrollTo(0, 0);
+      };
+      return;
     }
     if (screen === 'success' || screen === 'booked') {
       var b = state.booking, done = screen === 'success';
@@ -344,20 +410,20 @@
       if (b.movedFrom && !done) alertHtml += '<div class="info" role="status"><b>老師調整了會議時間</b><br>原本：' + esc(whenText(b.movedFrom.slotKey, b.movedFrom.period)) + '<br>現在：' + esc(whenText(b.slotKey, b.period)) + '<br>時間不方便的話，請聯絡老師。</div>';
       app.innerHTML = alertHtml + '<div class="card ' + (done ? 'ok' : '') + '">' +
         (done ? '<div class="tick" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1>預約成功</h1><p>老師已經收到您的預約。</p>' + badge + '<p style="margin:0">老師確認後，時間才算確定。</p>'
-          : badge + '<h1>您已完成預約</h1><p style="margin:0">' + (b.confirmed ? '老師已確認這個時間，請準時參加。' : '老師已收到，會再跟您確認。確認後，時間才算確定。') + '</p>') + '</div>' +
+          : badge + '<h1>' + (multi() ? '您的會議時間' : '您已完成預約') + '</h1><p style="margin:0">' + (b.confirmed ? '老師已確認這個時間，請準時參加。' : '老師已收到，會再跟您確認。確認後，時間才算確定。') + '</p>') + '</div>' +
         '<div class="card"><h2>會議資訊</h2>' + bookingList(b) + '</div>' +
-        '<div class="card"><h2>密碼</h2><p>' + (state.hasPin ? '已設定密碼，要輸入密碼才能查看或更改。' : state.pinReset ? '老師已經重設密碼，您可以設定新的密碼。' : '這筆預約沒有設密碼，其他家長點選這位學生也能看到或更改。') + '</p><button class="btn line" id="setPin">' + (state.hasPin ? '更改密碼' : '設定四位密碼') + '</button></div>' +
+        '<div class="card"><h2>密碼</h2><p>' + (state.hasPin ? '已設定密碼，要輸入密碼才能查看或更改。' : state.pinReset ? '老師已經重設密碼，您可以設定新的密碼。' : '沒有設密碼時，其他家長點選這位學生也能看到' + (multi() ? '。' : '或更改。')) + '</p><button class="btn line" id="setPin">' + (state.hasPin ? '更改密碼' : '設定四位密碼') + '</button></div>' +
         '<div class="card"><button class="btn" id="copy">複製會議資訊</button><button class="btn line" id="cal">加入行事曆</button>' +
-        (!b.confirmed && state.isOpen ? '<button class="btn line" id="change">更改預約</button>' : '') +
-        '<p class="sub" style="margin:14px 0 0">建議截圖保存。之後打開同一個連結、選擇這位學生，也能看到這筆預約。' + (b.confirmed || !state.isOpen ? '需要改期請聯絡老師。' : '') + '</p>' + swap + '</div>';
+        (!b.confirmed && state.isOpen && !multi() ? '<button class="btn line" id="change">更改預約</button>' : '') +
+        '<p class="sub" style="margin:14px 0 0">建議截圖保存。之後打開同一個連結、選擇這位學生，也能看到這筆預約。' + (b.confirmed || !state.isOpen || multi() ? '需要改期請聯絡老師。' : '') + '</p>' + swap + '</div>';
       bindSwap(); document.getElementById('setPin').onclick = showPinDialog;
       document.getElementById('copy').onclick = function () { copy(bookingText(b), this); };
       document.getElementById('cal').onclick = function () { saveCalendar(b); };
       var ch = document.getElementById('change');
       if (ch) ch.onclick = function () {
         changing = true; notice = ''; screen = 'form';
-        var known = ['學生媽媽', '學生爸爸'], parts = b.attendees.split('、'), rest = parts.filter(function (x) { return known.indexOf(x) < 0; });
-        form = { slotKey: '', format: b.format, roles: parts.filter(function (x) { return known.indexOf(x) > -1; }).concat(rest.length ? ['其他'] : []), other: rest.join('、'), answers: {}, newPin: '' };
+        var who = rolesOf(b.attendees);
+        form = { slotKey: '', slots: [], format: b.format, roles: who.roles, other: who.other, answers: {}, newPin: '' };
         var own = findSlot(b.slotKey); if (own && !own.taken) form.slotKey = b.slotKey;
         render(); window.scrollTo(0, 0);
       };
@@ -365,50 +431,66 @@
     }
     if (state.phase === 'preview') {
       app.innerHTML = alertHtml + '<div class="card"><h1>' + esc(state.student.name) + '的 IGP 會議</h1><p class="sub" style="margin:0">' + esc(state.student.className) + '｜' + esc(state.teacherName) + '</p>' + swap + '</div>' +
-        '<div class="card"><h2 style="margin:0">現在是預覽時間，還不能預約</h2>' + countdown(state.openAtMs) + '<p style="margin:0">先看看哪些時段適合您，建議多想一兩個備案。時間到了，這個畫面會自動換成預約表單。</p></div><div class="card"><h2>會議方式</h2><p style="margin:0"><b>' + esc(state.formats.join('、')) + '</b>' + (state.formats.length > 1 ? '，登記時選擇' : '') + '</p></div>' +
+        '<div class="card"><h2 style="margin:0">現在是預覽時間，還不能' + (multi() ? '填寫' : '預約') + '</h2>' + countdown(state.openAtMs) + '<p style="margin:0">' + (multi() ? '先看看哪些時段您可以。開放後勾選所有可以的時段，由老師統一安排，填寫先後不影響結果，不用搶。' : '先看看哪些時段適合您，建議多想一兩個備案。時間到了，這個畫面會自動換成預約表單。') + '</p></div><div class="card"><h2>會議方式</h2><p style="margin:0"><b>' + esc(state.formats.join('、')) + '</b>' + (state.formats.length > 1 ? '，填寫時選擇' : '') + '</p></div>' +
         '<div class="card"><h2>可以選的時段</h2>' + (state.days.length ? state.days.map(function (d) {
           return '<h3>' + esc(dateText(d.date)) + '</h3><div class="grid">' + d.items.map(function (i) { return '<div class="see' + (i.taken ? ' no' : '') + '"><b>' + esc(i.label) + '</b><span>' + (i.taken ? '已有安排' : esc(i.time || '時間另行確認')) + '</span></div>'; }).join('') + '</div>';
-        }).join('') + '<p class="sub" style="margin:14px 0 0">開放登記前，老師仍可能微調時段。</p>' : '<p>老師還在安排時段，請晚一點再來看。</p>') + '</div>';
+        }).join('') + '<p class="sub" style="margin:14px 0 0">開放前，老師仍可能微調時段。</p>' : '<p>老師還在安排時段，請晚一點再來看。</p>') + '</div>';
       bindSwap(); return;
     }
     // 預約表單
     var only = state.formats.length === 1 ? state.formats[0] : '';
     if (only) form.format = only; else if (state.formats.indexOf(form.format) < 0) form.format = '';
-    if (!state.isOpen) { app.innerHTML = alertHtml + '<div class="card"><h1>目前沒有開放預約</h1><p>需要安排會議時，請直接聯絡老師。</p>' + swap + '</div>'; bindSwap(); return; }
+    if (!state.isOpen) { app.innerHTML = alertHtml + '<div class="card"><h1>' + (multi() ? '目前沒有開放填寫' : '目前沒有開放預約') + '</h1><p>需要安排會議時，請直接聯絡老師。</p>' + swap + '</div>'; bindSwap(); return; }
     var free = 0; state.days.forEach(function (d) { d.items.forEach(function (i) { if (!i.taken) free++; }); });
-    var html = alertHtml + '<div class="card"><h1>' + esc(state.student.name) + '的 IGP 會議</h1><p class="sub" style="margin:0">' + esc(state.student.className) + '｜' + esc(state.teacherName) + (state.closeAtMs ? '<br>登記到 ' + esc(clock(state.closeAtMs)) + ' 為止' : '') + '</p>' +
-      (changing ? '<p style="margin:12px 0 0"><b>更改預約中</b>：送出成功之前，原本的時間（' + esc(whenText(state.booking.slotKey, state.booking.period)) + '）會繼續保留。</p>' : swap) + '</div>';
+    var html = alertHtml + '<div class="card"><h1>' + esc(state.student.name) + '的 IGP 會議</h1><p class="sub" style="margin:0">' + esc(state.student.className) + '｜' + esc(state.teacherName) + (state.closeAtMs ? '<br>' + (multi() ? '填寫' : '登記') + '到 ' + esc(clock(state.closeAtMs)) + ' 為止' : '') + '</p>' +
+      (changing && multi() ? '<p style="margin:12px 0 0"><b>修改中</b>：送出成功之前，原本填寫的內容會繼續保留。</p>' : changing ? '<p style="margin:12px 0 0"><b>更改預約中</b>：送出成功之前，原本的時間（' + esc(whenText(state.booking.slotKey, state.booking.period)) + '）會繼續保留。</p>' : swap) + '</div>';
     if (state.pinReset && !changing) html += '<div class="info">老師已經重設密碼，您可以在下方設定新的密碼。</div>';
-    html += '<div class="card" id="slots"><h2>選一個時段</h2>';
+    html += '<div class="card" id="slots"><h2>' + (multi() ? '勾選所有您可以的時段' : '選一個時段') + '</h2>' + (multi() ? '<p style="margin:0">建議至少 ' + need() + ' 個，選得越多越好安排。老師會依大家可以的時段和課務統一安排，與填寫先後無關。</p>' : '');
+    if (multi() && state.days.some(function (d) { return d.items.some(function (i) { return i.busy && !i.taken; }); })) html += '<p class="sub" style="margin:8px 0 0">標示「較多人選」的時段仍然可以勾選，不影響安排機會。</p>';
     if (!free) html += '<p>目前沒有可預約的時段，請聯絡老師。</p>';
     state.days.forEach(function (d) {
-      html += '<h3>' + esc(dateText(d.date)) + '</h3><div class="grid">' + d.items.map(function (i) {
-        return '<button type="button" class="slot" data-key="' + esc(i.key) + '" aria-pressed="' + (form.slotKey === i.key) + '"' + (i.taken ? ' disabled' : '') + '><b>' + esc(i.label) + '</b><span>' + (i.taken ? '已被預約' : esc(i.time || '時間另行確認')) + '</span></button>';
+      html += (multi() ? '<div class="dayhead"><h3>' + esc(dateText(d.date)) + '</h3><button type="button" class="link" data-day="' + esc(d.date) + '">整天都可以</button></div>' : '<h3>' + esc(dateText(d.date)) + '</h3>') + '<div class="grid">' + d.items.map(function (i) {
+        return '<button type="button" class="slot" data-key="' + esc(i.key) + '" aria-pressed="' + (multi() ? form.slots.indexOf(i.key) > -1 : form.slotKey === i.key) + '"' + (i.taken ? ' disabled' : '') + '><b>' + esc(i.label) + '</b><span>' + (i.taken ? (multi() ? '已有安排' : '已被預約') : esc(i.time || '時間另行確認')) + '</span>' + (multi() && i.busy && !i.taken ? '<span class="many">較多人選</span>' : '') + '</button>';
       }).join('') + '</div>';
     });
-    html += '</div><div class="card"><h2>會議方式</h2>' + (only ? '<p style="margin:0"><b>' + esc(only) + '</b></p><p class="sub" style="margin:4px 0 0">' + (changing && state.booking.format !== only ? '您原本登記的是' + esc(state.booking.format) + '，送出後會改成' + esc(only) + '。' : '這次會議都以' + (only === '實體會議' ? '實體' : '線上') + '方式進行。') + '</p>' : state.formats.map(function (f) {
+    html += '</div><div class="card"><h2>會議方式</h2>' + (only ? '<p style="margin:0"><b>' + esc(only) + '</b></p><p class="sub" style="margin:4px 0 0">' + (changing && (state.booking || state.pick).format !== only ? '您原本登記的是' + esc((state.booking || state.pick).format) + '，送出後會改成' + esc(only) + '。' : '這次會議都以' + (only === '實體會議' ? '實體' : '線上') + '方式進行。') + '</p>' : state.formats.map(function (f) {
       return '<label class="choice"><input type="radio" name="fmt" value="' + esc(f) + '"' + (form.format === f ? ' checked' : '') + '>' + esc(f) + '</label>';
     }).join('')) + '</div><div class="card"><h2>誰會參加？（可複選）</h2>' + ['學生媽媽', '學生爸爸', '其他'].map(function (r) {
       return '<label class="choice"><input type="checkbox" name="role" value="' + r + '"' + (form.roles.indexOf(r) > -1 ? ' checked' : '') + '>' + r + '</label>';
     }).join('') + '<input type="text" id="other" maxlength="30" aria-label="其他與會者的稱謂" placeholder="請填稱謂，例如：外婆" value="' + esc(form.other) + '"' + (form.roles.indexOf('其他') < 0 ? ' hidden' : '') + '></div>';
-    if (state.questions.length) html += '<div class="card"><h2>老師想先了解</h2>' + (changing && state.booking.hasAnswers ? '<p class="sub">您之前的回答已經保留，要修改再填就好。</p>' : '') + state.questions.map(function (q) {
+    if (state.questions.length) html += '<div class="card"><h2>老師想先了解</h2>' + (changing && (state.booking || state.pick).hasAnswers ? '<p class="sub">您之前的回答已經保留，要修改再填就好。</p>' : '') + state.questions.map(function (q) {
       var v = form.answers[q.id] || '', opts = q.type === 'select' ? String(q.options).split(',').map(function (o) { return o.trim(); }).filter(Boolean) : [];
       return '<h3><label for="q' + esc(q.id) + '">' + esc(q.text) + '</label></h3>' + (opts.length ? '<select id="q' + esc(q.id) + '" data-q="' + esc(q.id) + '"><option value="">請選擇</option>' + opts.map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>'
         : '<textarea id="q' + esc(q.id) + '" rows="3" maxlength="500" data-q="' + esc(q.id) + '">' + esc(v) + '</textarea>');
     }).join('') + '</div>';
-    if (!state.hasPin) html += '<div class="card"><h2><label for="newPin">設定四位密碼（選填）</label></h2><p class="sub">設定後，要輸入密碼才能查看或更改這筆預約。忘記時可以請老師重設。</p><input class="pin" id="newPin" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="可留空" value="' + esc(form.newPin) + '"></div>';
-    if (changing) html += '<button class="btn line" id="back">不改了，保留原本的預約</button>';
+    if (!state.hasPin) html += '<div class="card"><h2><label for="newPin">設定四位密碼（選填）</label></h2><p class="sub">設定後，要輸入密碼才能查看或更改這筆資料。忘記時可以請老師重設。</p><input class="pin" id="newPin" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="可留空" value="' + esc(form.newPin) + '"></div>';
+    if (changing) html += '<button class="btn line" id="back">不改了，保留原本的' + (multi() ? '內容' : '預約') + '</button>';
     var sel = form.slotKey && findSlot(form.slotKey);
-    html += '<div class="bar"><div><p id="picked">' + (sel ? '已選：<b>' + esc(whenText(form.slotKey, sel)) + '</b>' : '還沒選時段') + '</p><button class="btn" id="go"' + (free ? '' : ' disabled') + '>' + (changing ? '更改預約' : '預約這個時段') + '</button></div></div>';
+    html += '<div class="bar"><div><p id="picked">' + (multi() ? countText() : sel ? '已選：<b>' + esc(whenText(form.slotKey, sel)) + '</b>' : '還沒選時段') + '</p><button class="btn" id="go"' + (free ? '' : ' disabled') + '>' + (multi() ? (changing ? '送出修改' : '送出') : changing ? '更改預約' : '預約這個時段') + '</button></div></div>';
     app.innerHTML = html;
 
     app.querySelectorAll('.slot').forEach(function (el) {
       el.onclick = function () {
+        if (multi()) { var at = form.slots.indexOf(el.dataset.key); if (at < 0) form.slots.push(el.dataset.key); else form.slots.splice(at, 1); paint(); return; }
         form.slotKey = el.dataset.key; notice = '';
         app.querySelectorAll('.slot').forEach(function (x) { x.setAttribute('aria-pressed', x === el); });
         var a = app.querySelector('.alert'); if (a) a.remove();
         document.getElementById('picked').innerHTML = '已選：<b>' + esc(whenText(form.slotKey, findSlot(form.slotKey))) + '</b>';
       };
+    });
+    function paint() {
+      notice = ''; var a = app.querySelector('.alert'); if (a) a.remove();
+      app.querySelectorAll('.slot').forEach(function (x) { x.setAttribute('aria-pressed', form.slots.indexOf(x.dataset.key) > -1); });
+      app.querySelectorAll('[data-day]').forEach(function (x) { x.textContent = allDay(x.dataset.day) ? '取消整天' : '整天都可以'; });
+      document.getElementById('picked').innerHTML = countText();
+    }
+    app.querySelectorAll('[data-day]').forEach(function (el) {
+      el.onclick = function () {
+        var on = !allDay(el.dataset.day);
+        dayKeys(el.dataset.day).forEach(function (k) { var at = form.slots.indexOf(k); if (on && at < 0) form.slots.push(k); if (!on && at > -1) form.slots.splice(at, 1); });
+        paint();
+      };
+      el.textContent = allDay(el.dataset.day) ? '取消整天' : '整天都可以';
     });
     app.querySelectorAll('[name=fmt]').forEach(function (el) { el.onchange = function () { form.format = el.value; }; });
     app.querySelectorAll('[name=role]').forEach(function (el) {
@@ -422,16 +504,21 @@
     var np = document.getElementById('newPin'); if (np) np.oninput = function () { form.newPin = this.value.trim(); };
     bindSwap();
     document.getElementById('go').onclick = showConfirm;
-    var back = document.getElementById('back'); if (back) back.onclick = function () { changing = false; notice = ''; screen = 'booked'; render(); window.scrollTo(0, 0); };
+    var back = document.getElementById('back'); if (back) back.onclick = function () { changing = false; notice = ''; screen = home(); render(); window.scrollTo(0, 0); };
   }
 
+  function dayKeys(date) { var out = []; state.days.forEach(function (d) { if (d.date === date) d.items.forEach(function (i) { if (!i.taken) out.push(i.key); }); }); return out; }
+  function allDay(date) { var l = dayKeys(date); return l.length > 0 && l.every(function (k) { return form.slots.indexOf(k) > -1; }); }
+  function countText() { var n = form.slots.length; return '已勾選 <b>' + n + '</b> 個時段' + (n < need() ? '（建議至少 ' + need() + ' 個）' : ''); }
+
   function renderPick() {
+    var multiple = people.mode === 'collect';
     var groups = {};
     people.students.forEach(function (x) { (groups[x.className] = groups[x.className] || []).push(x); });
     var names = Object.keys(groups).sort(function (a, b) { return a.localeCompare(b, 'zh-Hant', { numeric: true }); });
-    if (!names.length) { app.innerHTML = '<div class="card"><h1>目前沒有開放預約</h1><p>需要安排會議時，請直接聯絡老師。</p></div>'; return; }
+    if (!names.length) { app.innerHTML = '<div class="card"><h1>' + (multiple ? '目前沒有開放填寫' : '目前沒有開放預約') + '</h1><p>需要安排會議時，請直接聯絡老師。</p></div>'; return; }
     if (names.length === 1) cls = names[0];
-    app.innerHTML = '<div class="card"><h1>' + (people.phase === 'open' ? '預約 IGP 會議' : people.phase === 'preview' ? '預覽 IGP 會議時段' : '查詢 IGP 會議') + '</h1><p style="margin:0">' + (people.phase === 'open' ? '請選擇孩子的班級和姓名。' : people.phase === 'preview' ? '現在可以先看時段，還不能預約。請選擇孩子的班級和姓名。' : '目前已停止預約，仍可查詢已完成的預約。') + '</p>' + (people.phase === 'preview' ? countdown(people.openAtMs) : '') + '</div><div class="card"><h2>班級</h2><div class="chips">' +
+    app.innerHTML = '<div class="card"><h1>' + (people.phase === 'open' ? (multiple ? '填寫 IGP 會議可以的時段' : '預約 IGP 會議') : people.phase === 'preview' ? '預覽 IGP 會議時段' : '查詢 IGP 會議') + '</h1><p style="margin:0">' + (people.phase === 'open' ? '請選擇孩子的班級和姓名。' : people.phase === 'preview' ? '現在可以先看時段，還不能' + (multiple ? '填寫' : '預約') + '。請選擇孩子的班級和姓名。' : multiple ? '填寫已經截止。請選擇孩子的班級和姓名，查看會議時間。' : '目前已停止預約，仍可查詢已完成的預約。') + '</p>' + (people.phase === 'preview' ? countdown(people.openAtMs) : '') + '</div><div class="card"><h2>班級</h2><div class="chips">' +
       names.map(function (n) { return '<button type="button" class="slot" data-c="' + esc(n) + '" aria-pressed="' + (n === cls) + '"><b>' + esc(n) + '</b></button>'; }).join('') + '</div></div>' +
       (groups[cls] ? '<div class="card" id="names"><h2>' + esc(cls) + '的學生</h2><div class="grid names">' + groups[cls].map(function (x) { return '<button type="button" class="slot" data-s="' + esc(x.id) + '">' + esc(x.name) + (x.hasPin ? '<span style="display:block;font-weight:400">已設密碼</span>' : '') + '</button>'; }).join('') + '</div></div>' : '');
     app.querySelectorAll('[data-c]').forEach(function (el) { el.onclick = function () { cls = el.dataset.c; renderPick(); var n = document.getElementById('names'); if (n) n.scrollIntoView({ block: 'nearest' }); }; });
